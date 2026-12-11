@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>FER Self-Test</title>
+  <style>
+    body { font-family: ui-monospace, monospace; background:#111; color:#eee; padding:20px; }
+    .ok { color:#4ade80; } .fail { color:#f87171; } .warn { color:#fbbf24; }
+    pre { white-space: pre-wrap; }
+  </style>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+  <script src="./vendor/opencv.js"></script>
+  <script src="./predict.js"></script>
+</head>
+<body>
+  <h1>FER Accuracy Self-Test</h1>
+  <pre id="log">Starting…</pre>
+  <script>
+    const logEl = document.getElementById('log');
+    const lines = [];
+    function log(msg, cls='') {
+      lines.push(cls ? `<span class="${cls}">${msg}</span>` : msg);
+      logEl.innerHTML = lines.join('\n');
+    }
+
+    function maxAbsDiff(a, b) {
+      let m = 0;
+      for (let i = 0; i < a.length; i++) m = Math.max(m, Math.abs(a[i] - b[i]));
+      return m;
+    }
+
+    async function loadImage(src) {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      await new Promise((res, rej) => { img.onload = res; img.onerror = () => rej(new Error('load fail '+src)); img.src = src; });
+      return img;
+    }
+
+    async function main() {
+      try {
+        log('Loading model + OpenCV…');
+        await FERPredict.loadEmotionModel();
+        const faceOk = await FERPredict.loadOpenCvFace();
+        log('Face detector ready: ' + faceOk, faceOk ? 'ok' : 'warn');
+
+        const gold = await (await fetch('./gold/expectations.json')).json();
+        log(`Gold entries: ${gold.images.length}`);
+
+        // 1) Tensor parity vs Keras dumps
+        let tensorPass = 0, tensorFail = 0;
+        for (const [file, t] of Object.entries(gold.tensors)) {
+          const pred = await FERPredict.predictFromGray01(t.data);
+          const d = maxAbsDiff(pred.probs, t.keras);
+          const pass = d < 1e-3 && pred.top === t.top;
+          if (pass) { tensorPass++; log(`TENSOR OK  ${file}: ${pred.top} max|d|=${d.toExponential(2)}`, 'ok'); }
+          else { tensorFail++; log(`TENSOR FAIL ${file}: got ${pred.top} expected ${t.top} max|d|=${d.toExponential(2)}`, 'fail'); }
+        }
+
+        // 2) Full image path with face crop
+        let imgPass = 0, imgFail = 0, imgWarn = 0;
+        for (const item of gold.images) {
+          const img = await loadImage('./test_faces/' + item.file);
+          const pred = await FERPredict.predictFromImage(img);
+          const sameTop = pred.top === item.top;
+          const modeFace = pred.mode === 'face' || item.mode !== 'face';
+          if (sameTop && (pred.mode === 'face' || item.mode === 'center')) {
+            imgPass++;
+            log(`IMAGE OK   ${item.file}: ${pred.top} (${(pred.confidence*100).toFixed(1)}%) mode=${pred.mode}`, 'ok');
+          } else if (sameTop) {
+            imgWarn++;
+            log(`IMAGE WARN ${item.file}: top OK (${pred.top}) but mode=${pred.mode} expected face`, 'warn');
+          } else {
+            imgFail++;
+            log(`IMAGE FAIL ${item.file}: got ${pred.top} (${(pred.confidence*100).toFixed(1)}%) mode=${pred.mode}; expected ${item.top}`, 'fail');
+          }
+        }
+
+        // 3) Preset crops
+        let presetPass = 0, presetFail = 0;
+        for (const [key, p] of Object.entries(gold.presets || {})) {
+          const img = await loadImage('./' + p.file);
+          const pred = await FERPredict.predictFromImage(img);
+          if (pred.top === p.expected) {
+            presetPass++;
+            log(`PRESET OK  ${key}: ${pred.top}`, 'ok');
+          } else {
+            presetFail++;
+            log(`PRESET FAIL ${key}: got ${pred.top} expected ${p.expected}`, 'fail');
+          }
+        }
+
+        log('');
+        log('==== SUMMARY ====');
+        log(`Tensors: ${tensorPass} pass / ${tensorFail} fail`, tensorFail ? 'fail' : 'ok');
+        log(`Images:  ${imgPass} pass / ${imgWarn} warn / ${imgFail} fail`, imgFail ? 'fail' : 'ok');
+        log(`Presets: ${presetPass} pass / ${presetFail} fail`, presetFail ? 'fail' : 'ok');
+        const allOk = tensorFail === 0 && imgFail === 0 && presetFail === 0;
+        log(allOk ? 'ALL CRITICAL CHECKS PASSED' : 'FAILURES REMAIN', allOk ? 'ok' : 'fail');
+        document.title = allOk ? 'FER Self-Test PASS' : 'FER Self-Test FAIL';
+      } catch (e) {
+        log('FATAL ' + e.message + '\n' + e.stack, 'fail');
+      }
+    }
+    main();
+  </script>
+</body>
+</html>

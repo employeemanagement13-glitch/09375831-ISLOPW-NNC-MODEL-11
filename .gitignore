@@ -1,0 +1,9 @@
+_py311/
+_tmp_models/
+_keras_inspect/
+_model.zip
+__pycache__/
+*.pyc
+.DS_Store
+node_modules/
+.vercel/

@@ -1,0 +1,20 @@
+{
+  "name": "new-facial-emotion-recognition-cnn-main",
+  "version": "1.0.0",
+  "description": "CNN-based facial expression classifier trained on **FER-2013**, with a Vercel web demo that runs the **real trained weights** in-browser via TensorFlow.js.",
+  "main": "index.js",
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {
+    "start": "npx --yes serve site -l 3000",
+    "preview": "npx --yes serve site -l 3000"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "@tensorflow/tfjs": "^4.22.0"
+  }
+}

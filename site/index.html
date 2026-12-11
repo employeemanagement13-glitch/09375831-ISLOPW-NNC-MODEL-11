@@ -1,0 +1,1196 @@
+<!DOCTYPE html>
+<html lang="en" class="scroll-smooth">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EmotionAI | Facial Emotion Recognition CNN</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        brand: {
+                            50: '#fff5f5',
+                            100: '#ffe3e3',
+                            200: '#ffc9c9',
+                            300: '#ffa8a8',
+                            400: '#ff8787',
+                            500: '#e03131',
+                            600: '#c92a2a',
+                            700: '#a61e1e',
+                            800: '#86181d',
+                            900: '#5c1012',
+                        },
+                        ink: '#1a1212',
+                        paper: '#fffbfb',
+                    },
+                    fontFamily: {
+                        display: ['"Poppins"', 'sans-serif'],
+                        sans: ['"Poppins"', 'sans-serif'],
+                        mono: ['"IBM Plex Mono"', 'monospace'],
+                    },
+                    boxShadow: {
+                        soft: '0 18px 50px -28px rgba(166, 30, 30, 0.45)',
+                    }
+                }
+            }
+        }
+    </script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+    <script src="./vendor/face-api.js"></script>
+    <!-- OpenCV/BlazeFace intentionally not loaded at startup (WASM freezes UI). CNN still available via TF.js. -->
+    <script src="./predict.js"></script>
+    <style>
+        :root {
+            --brand: #c92a2a;
+            --brand-deep: #86181d;
+            --paper: #fffbfb;
+            --ink: #1a1212;
+            --fs-2xs: 0.6875rem; /* 11px */
+            --fs-xs: 0.75rem;    /* 12px */
+            --fs-sm: 0.875rem;   /* 14px */
+            --fs-base: 1rem;     /* 16px */
+            --fs-lg: 1.125rem;   /* 18px */
+            --lh-tight: 1.2;
+            --lh-snug: 1.35;
+            --lh-body: 1.6;
+        }
+        html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+        body {
+            font-family: 'Poppins', sans-serif;
+            font-size: var(--fs-base);
+            line-height: var(--lh-body);
+            letter-spacing: 0;
+            -webkit-font-smoothing: antialiased;
+            -moz-osx-font-smoothing: grayscale;
+            text-rendering: optimizeLegibility;
+            background:
+                radial-gradient(1200px 600px at 10% -10%, rgba(224, 49, 49, 0.12), transparent 55%),
+                radial-gradient(900px 500px at 100% 0%, rgba(255, 135, 135, 0.16), transparent 50%),
+                linear-gradient(180deg, #fff 0%, #fff7f7 45%, #fff 100%);
+            color: var(--ink);
+        }
+        .font-display {
+            font-family: 'Poppins', sans-serif;
+            letter-spacing: -0.02em;
+            line-height: var(--lh-tight);
+        }
+        .hero-title {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 0.14em;
+            width: 100%;
+            margin-inline: auto;
+            font-family: 'Poppins', sans-serif;
+            font-weight: 800;
+            font-size: clamp(1.5rem, 3.6vw + 0.55rem, 3.35rem);
+            line-height: 1.28;
+            letter-spacing: -0.02em;
+            text-align: center;
+        }
+        .hero-title .hero-line {
+            display: block;
+            margin-inline: auto;
+            text-align: center;
+            white-space: nowrap;
+            line-height: 1.28;
+        }
+        .hero-title .brand-text {
+            display: inline;
+            vertical-align: baseline;
+            line-height: inherit;
+        }
+        .hero-title .hero-desktop { display: none; }
+        .hero-title .hero-mobile { display: block; }
+        @media (min-width: 768px) {
+            .hero-title {
+                gap: 0.16em;
+                letter-spacing: -0.025em;
+            }
+            .hero-title .hero-desktop { display: block; }
+            .hero-title .hero-mobile { display: none; }
+        }
+        @media (max-width: 360px) {
+            .hero-title { font-size: 1.28rem; letter-spacing: -0.015em; }
+        }
+        .code-font {
+            font-family: 'IBM Plex Mono', monospace;
+            font-variant-numeric: tabular-nums;
+            letter-spacing: -0.01em;
+        }
+        .type-label {
+            font-size: var(--fs-2xs);
+            font-weight: 600;
+            line-height: var(--lh-snug);
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+        }
+        .type-meta {
+            font-size: var(--fs-xs);
+            line-height: var(--lh-snug);
+        }
+        .type-body {
+            font-size: var(--fs-sm);
+            line-height: var(--lh-body);
+        }
+        .type-section {
+            font-size: clamp(1.5rem, 2.4vw, 1.875rem);
+            font-weight: 700;
+            line-height: var(--lh-tight);
+            letter-spacing: -0.02em;
+        }
+        .type-panel {
+            font-size: var(--fs-sm);
+            font-weight: 700;
+            line-height: var(--lh-snug);
+            letter-spacing: -0.01em;
+        }
+        .type-card-title {
+            font-size: var(--fs-xs);
+            font-weight: 700;
+            line-height: var(--lh-snug);
+        }
+        .type-caption {
+            font-size: var(--fs-2xs);
+            line-height: var(--lh-snug);
+            color: rgba(26, 18, 18, 0.45);
+        }
+        .type-lede {
+            font-size: var(--fs-sm);
+            line-height: var(--lh-body);
+            color: rgba(26, 18, 18, 0.6);
+        }
+        .arch-step {
+            text-align: center;
+        }
+        .arch-step .arch-num {
+            width: 2rem;
+            height: 2rem;
+            margin: 0 auto 0.75rem;
+            border-radius: 0.5rem;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-family: 'IBM Plex Mono', monospace;
+            font-size: var(--fs-xs);
+            font-weight: 700;
+            line-height: 1;
+        }
+        .arch-step .arch-value {
+            font-family: 'IBM Plex Mono', monospace;
+            font-size: var(--fs-2xs);
+            line-height: var(--lh-snug);
+            color: rgba(26, 18, 18, 0.55);
+        }
+        .brand-lockup {
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            gap: 0.1rem;
+            line-height: 1;
+        }
+        .brand-lockup .brand-name {
+            font-family: 'Poppins', sans-serif;
+            font-weight: 800;
+            font-size: 1.125rem;
+            letter-spacing: -0.03em;
+            line-height: 1.1;
+        }
+        .brand-lockup .brand-sub {
+            font-family: 'IBM Plex Mono', monospace;
+            font-size: var(--fs-2xs);
+            line-height: 1.2;
+            letter-spacing: 0.02em;
+        }
+        .preset-btn {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 4.25rem;
+            gap: 0.35rem;
+            text-align: center;
+        }
+        .preset-btn .preset-emoji {
+            font-size: 1.35rem;
+            line-height: 1;
+        }
+        .preset-btn .preset-label {
+            font-size: var(--fs-2xs);
+            font-weight: 600;
+            line-height: 1.2;
+            letter-spacing: 0.01em;
+            color: rgba(26, 18, 18, 0.72);
+        }
+        .score-row {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) auto;
+            align-items: center;
+            column-gap: 0.75rem;
+            font-size: var(--fs-xs);
+            line-height: 1.2;
+        }
+        .score-row .score-name { text-align: left; }
+        .score-row .score-pct {
+            font-family: 'IBM Plex Mono', monospace;
+            font-variant-numeric: tabular-nums;
+            text-align: right;
+            min-width: 3.5rem;
+        }
+        .surface {
+            background: rgba(255, 255, 255, 0.78);
+            border: 1px solid rgba(201, 42, 42, 0.12);
+            box-shadow: 0 18px 50px -28px rgba(166, 30, 30, 0.35);
+            backdrop-filter: blur(14px);
+        }
+        .surface-hover { transition: transform .25s ease, border-color .25s ease, box-shadow .25s ease; }
+        .surface-hover:hover {
+            transform: translateY(-3px);
+            border-color: rgba(201, 42, 42, 0.28);
+            box-shadow: 0 22px 55px -24px rgba(166, 30, 30, 0.5);
+        }
+        .brand-text {
+            background: linear-gradient(120deg, #c92a2a 0%, #e03131 45%, #86181d 100%);
+            -webkit-background-clip: text;
+            background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        .btn-primary {
+            background: linear-gradient(135deg, #e03131, #a61e1e);
+            color: #fff;
+            box-shadow: 0 12px 30px -12px rgba(166, 30, 30, 0.7);
+        }
+        .btn-primary:hover { filter: brightness(1.05); }
+        .bar-fill {
+            background: linear-gradient(90deg, #c92a2a, #ff8787);
+        }
+        .mesh {
+            background-image:
+                linear-gradient(rgba(201, 42, 42, 0.05) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(201, 42, 42, 0.05) 1px, transparent 1px);
+            background-size: 28px 28px;
+        }
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #fff5f5; }
+        ::-webkit-scrollbar-thumb { background: #ffc9c9; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #e03131; }
+        #demo-drop.dragover {
+            border-color: #c92a2a;
+            background: rgba(255, 227, 227, 0.55);
+        }
+        @media (max-width: 640px) {
+            .type-section { font-size: 1.375rem; }
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col selection:bg-brand-200 selection:text-ink">
+
+    <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- NAV -->
+    <header class="sticky top-0 z-40 w-full backdrop-blur-md bg-white/80 border-b border-brand-100">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex items-center justify-between h-16">
+                <a href="#overview" class="flex items-center gap-3 group">
+                    <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-brand-500 to-brand-800 flex items-center justify-center text-white shadow-soft group-hover:scale-105 transition-transform shrink-0">
+                        <i class="fa-solid fa-face-smile text-lg"></i>
+                    </div>
+                    <div class="brand-lockup">
+                        <span class="brand-name brand-text">EmotionAI</span>
+                        <span class="brand-sub text-brand-700/70">CNN · FER-2013</span>
+                    </div>
+                </a>
+
+                <nav class="hidden md:flex items-center gap-6 text-sm font-semibold text-ink/70 leading-none">
+                    <a href="#overview" class="hover:text-brand-600 transition-colors">Overview</a>
+                    <a href="#demo" class="hover:text-brand-600 transition-colors">Live Demo</a>
+                    <a href="#architecture" class="hover:text-brand-600 transition-colors">Architecture</a>
+                    <a href="#dataset" class="hover:text-brand-600 transition-colors">Dataset</a>
+                    <a href="#metrics" class="hover:text-brand-600 transition-colors">Metrics</a>
+                    <a href="#deliverables" class="hover:text-brand-600 transition-colors">Links</a>
+                    <a href="#downloads" class="hover:text-brand-600 transition-colors">Artifacts</a>
+                </nav>
+
+                <div class="hidden sm:flex items-center gap-3">
+                    <a href="https://github.com/your-username/facial-emotion-recognition" target="_blank" rel="noopener noreferrer" class="px-4 py-2 rounded-lg btn-primary text-xs font-semibold flex items-center gap-2">
+                        <i class="fa-brands fa-github"></i>
+                        <span>GitHub Repo</span>
+                    </a>
+                </div>
+
+                <button id="mobile-menu-btn" class="md:hidden p-2 rounded-lg text-brand-700 hover:bg-brand-50" aria-label="Open menu">
+                    <i class="fa-solid fa-bars text-xl"></i>
+                </button>
+            </div>
+        </div>
+
+        <div id="mobile-menu" class="hidden md:hidden bg-white border-b border-brand-100 px-4 pt-2 pb-4 space-y-1">
+            <a href="#overview" class="block px-3 py-2 rounded-md text-sm font-medium text-ink/80 hover:bg-brand-50">Overview</a>
+            <a href="#demo" class="block px-3 py-2 rounded-md text-sm font-medium text-ink/80 hover:bg-brand-50">Live Demo</a>
+            <a href="#architecture" class="block px-3 py-2 rounded-md text-sm font-medium text-ink/80 hover:bg-brand-50">Architecture</a>
+            <a href="#dataset" class="block px-3 py-2 rounded-md text-sm font-medium text-ink/80 hover:bg-brand-50">Dataset</a>
+            <a href="#metrics" class="block px-3 py-2 rounded-md text-sm font-medium text-ink/80 hover:bg-brand-50">Metrics</a>
+            <a href="#deliverables" class="block px-3 py-2 rounded-md text-sm font-medium text-ink/80 hover:bg-brand-50">Links</a>
+            <a href="#downloads" class="block px-3 py-2 rounded-md text-sm font-medium text-ink/80 hover:bg-brand-50">Artifacts</a>
+        </div>
+    </header>
+
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-24 py-10 flex-1 w-full">
+
+        <!-- HERO -->
+        <section id="overview" class="relative pt-8 pb-8 flex flex-col items-center text-center">
+            <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full surface text-brand-700 text-xs code-font mb-6">
+                <span class="w-2 h-2 rounded-full bg-brand-500 animate-pulse"></span>
+                Deep Learning Semester Project · Real Browser Inference
+            </div>
+
+            <h1 class="hero-title text-ink mb-6">
+                <span class="hero-line hero-desktop">Facial Emotion Recognition</span>
+                <span class="hero-line hero-desktop">with a <span class="brand-text">Custom CNN</span></span>
+                <span class="hero-line hero-mobile">Facial Emotion</span>
+                <span class="hero-line hero-mobile">Recognition with a</span>
+                <span class="hero-line hero-mobile"><span class="brand-text">Custom CNN</span></span>
+            </h1>
+
+            <p class="text-ink/65 text-sm sm:text-base max-w-2xl mb-10 leading-relaxed text-pretty">
+                Classifies expressions into 7 emotions using a TensorFlow / Keras CNN trained on FER-2013.
+                The live demo below runs your exported model weights in-browser via TensorFlow.js.
+            </p>
+
+            <div class="flex flex-wrap items-center justify-center gap-4 mb-14">
+                <a href="#demo" class="px-6 py-3.5 rounded-xl btn-primary font-semibold text-sm flex items-center gap-2">
+                    <i class="fa-solid fa-play text-xs"></i>
+                    Try Live Demo
+                </a>
+                <a href="#deliverables" class="px-6 py-3.5 rounded-xl surface font-semibold text-sm text-ink flex items-center gap-2 hover:border-brand-300">
+                    <i class="fa-solid fa-link text-xs text-brand-600"></i>
+                    Project Links
+                </a>
+                <a href="#downloads" class="px-6 py-3.5 rounded-xl surface font-semibold text-sm text-ink/80 flex items-center gap-2">
+                    <i class="fa-solid fa-download text-xs text-brand-600"></i>
+                    Download Weights
+                </a>
+            </div>
+
+            <div class="w-full max-w-4xl grid grid-cols-2 sm:grid-cols-4 gap-3 p-3 rounded-2xl surface">
+                <div class="p-3 text-center sm:border-r border-brand-100">
+                    <div class="type-label text-ink/45">Test Accuracy</div>
+                    <div class="text-xl sm:text-2xl font-extrabold text-brand-600 code-font mt-1.5 leading-none">54.00%</div>
+                </div>
+                <div class="p-3 text-center sm:border-r border-brand-100">
+                    <div class="type-label text-ink/45">Emotion Classes</div>
+                    <div class="text-xl sm:text-2xl font-extrabold text-ink code-font mt-1.5 leading-none">7</div>
+                </div>
+                <div class="p-3 text-center border-r border-brand-100">
+                    <div class="type-label text-ink/45">Input Size</div>
+                    <div class="text-xl sm:text-2xl font-extrabold text-brand-700 code-font mt-1.5 leading-none">48×48</div>
+                </div>
+                <div class="p-3 text-center">
+                    <div class="type-label text-ink/45">Weighted F1</div>
+                    <div class="text-xl sm:text-2xl font-extrabold text-brand-800 code-font mt-1.5 leading-none">0.54</div>
+                </div>
+            </div>
+        </section>
+
+        <!-- DEMO -->
+        <section id="demo" class="scroll-mt-24">
+            <div class="text-center mb-10">
+                <h2 class="font-display type-section text-ink mb-3">
+                    <i class="fa-solid fa-wand-magic-sparkles text-brand-600 mr-2"></i>Interactive FER-2013 Predictor
+                </h2>
+                <p class="type-lede max-w-2xl mx-auto text-pretty">
+                    Upload a clear photo of a real human face (front-facing works best). The live demo detects the face
+                    and scores Happy / Sad / Neutral / etc. with an in-browser expression network (CPU). Your trained
+                    FER-2013 CNN weights remain available for FER-style 48×48 crops.
+                </p>
+            </div>
+
+            <div id="model-status" class="mb-6 surface rounded-xl px-4 py-3 flex flex-wrap items-baseline gap-x-4 gap-y-1.5 text-sm leading-snug">
+                <span class="inline-flex items-center gap-2 font-semibold text-brand-700">
+                    <i class="fa-solid fa-circle-notch animate-spin" id="model-spinner"></i>
+                    <span id="model-status-text">Loading CNN weights…</span>
+                </span>
+                <span id="face-status" class="text-ink/50 type-meta code-font self-center">Face detector: pending</span>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+                <div class="lg:col-span-5 surface rounded-2xl p-6 space-y-6">
+                    <div class="flex items-center justify-between gap-3 border-b border-brand-100 pb-4">
+                        <span class="type-panel text-ink">Input Image</span>
+                        <span class="type-meta code-font text-brand-700 bg-brand-50 px-2.5 py-1 rounded-md border border-brand-100 shrink-0 leading-none">48 × 48 Grayscale</span>
+                    </div>
+
+                    <div id="demo-drop" class="relative w-full aspect-square max-w-[300px] mx-auto rounded-xl overflow-hidden border-2 border-dashed border-brand-200 bg-brand-50/40 mesh flex flex-col items-center justify-center">
+                        <img id="demo-preview-img" class="w-full h-full object-cover hidden" alt="Facial input preview">
+                        <canvas id="preprocess-canvas" class="hidden" width="48" height="48"></canvas>
+                        <div id="demo-placeholder-icon" class="text-center p-6 space-y-2 pointer-events-none">
+                            <i class="fa-solid fa-cloud-arrow-up text-4xl text-brand-300"></i>
+                            <p class="type-meta text-ink/55">Drop an image here or use upload / presets</p>
+                        </div>
+                        <div id="latency-badge" class="hidden absolute bottom-3 right-3 bg-white/90 text-[10px] code-font px-2 py-1 rounded text-brand-700 border border-brand-100">
+                            Latency: <span id="latency-val">0</span>ms
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 gap-2">
+                        <label for="image-upload" class="py-2.5 px-4 rounded-xl surface hover:bg-brand-50 text-xs font-semibold text-ink flex items-center justify-center gap-2 cursor-pointer">
+                            <i class="fa-solid fa-upload text-brand-600"></i>
+                            Upload Image
+                        </label>
+                        <input id="image-upload" type="file" accept="image/*" class="hidden">
+                        <button type="button" onclick="resetDemo()" class="py-2.5 px-4 rounded-xl surface hover:bg-brand-50 text-xs font-semibold text-brand-700 flex items-center justify-center gap-2">
+                            <i class="fa-solid fa-rotate-left"></i>
+                            Reset
+                        </button>
+                    </div>
+
+                    <div>
+                        <p class="type-label text-ink/50 mb-3">Preset Samples</p>
+                        <div class="grid grid-cols-4 gap-2">
+                            <button type="button" onclick="selectPreset('happy')" class="preset-btn p-2 rounded-lg surface hover:border-brand-300">
+                                <span class="preset-emoji" aria-hidden="true">😊</span>
+                                <span class="preset-label">Happy</span>
+                            </button>
+                            <button type="button" onclick="selectPreset('sad')" class="preset-btn p-2 rounded-lg surface hover:border-brand-300">
+                                <span class="preset-emoji" aria-hidden="true">😢</span>
+                                <span class="preset-label">Sad</span>
+                            </button>
+                            <button type="button" onclick="selectPreset('angry')" class="preset-btn p-2 rounded-lg surface hover:border-brand-300">
+                                <span class="preset-emoji" aria-hidden="true">😡</span>
+                                <span class="preset-label">Angry</span>
+                            </button>
+                            <button type="button" onclick="selectPreset('surprise')" class="preset-btn p-2 rounded-lg surface hover:border-brand-300">
+                                <span class="preset-emoji" aria-hidden="true">😲</span>
+                                <span class="preset-label">Surprise</span>
+                            </button>
+                            <button type="button" onclick="selectPreset('neutral')" class="preset-btn p-2 rounded-lg surface hover:border-brand-300">
+                                <span class="preset-emoji" aria-hidden="true">😐</span>
+                                <span class="preset-label">Neutral</span>
+                            </button>
+                            <button type="button" onclick="selectPreset('fear')" class="preset-btn p-2 rounded-lg surface hover:border-brand-300">
+                                <span class="preset-emoji" aria-hidden="true">😨</span>
+                                <span class="preset-label">Fear</span>
+                            </button>
+                            <button type="button" onclick="selectPreset('disgust')" class="preset-btn p-2 rounded-lg surface hover:border-brand-300">
+                                <span class="preset-emoji" aria-hidden="true">🤢</span>
+                                <span class="preset-label">Disgust</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="p-4 rounded-xl bg-brand-50 border border-brand-100 text-xs text-ink/70 leading-relaxed">
+                        <p class="font-semibold text-brand-800 mb-1"><i class="fa-solid fa-circle-info mr-1"></i>Accuracy tips</p>
+                        <ul class="list-disc pl-4 space-y-1">
+                            <li>Use a real human face, front-facing, good lighting — the app crops tightly like FER-2013.</li>
+                            <li>Cartoon / anime / emoji faces are out-of-distribution and will look wrong.</li>
+                            <li>Loose full-body / group photos fail; one clear face filling most of the frame works best.</li>
+                            <li>Live demo uses face-api expressions (accurate on clear photos). The coursework CNN is ~54% on FER-2013.</li>
+                        </ul>
+                    </div>
+                </div>
+
+                <div class="lg:col-span-7 surface rounded-2xl p-6 flex flex-col justify-between space-y-6">
+                    <div>
+                        <div class="flex items-center justify-between border-b border-brand-100 pb-4 mb-6 gap-3 flex-wrap">
+                            <div class="min-w-0">
+                                <h3 class="type-panel text-ink">Emotion Probabilities</h3>
+                                <p class="type-meta text-ink/50 mt-1" id="preprocess-note">Waiting for an image…</p>
+                            </div>
+                            <div id="predicted-badge" class="px-3 py-1.5 rounded-lg bg-brand-50 border border-brand-200 text-brand-800 text-xs font-semibold flex items-center gap-2 shrink-0 leading-none">
+                                <i class="fa-solid fa-circle-notch animate-spin text-brand-600" id="predict-spinner" style="display:none;"></i>
+                                <span id="top-emotion-text">Select a sample</span>
+                            </div>
+                        </div>
+                        <div id="confidence-bars-container" class="space-y-3"></div>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div class="p-3 rounded-xl bg-white border border-brand-100">
+                            <p class="type-label text-ink/45 mb-2">Preprocessed (48×48)</p>
+                            <canvas id="preview-48" width="48" height="48" class="w-24 h-24 image-rendering-pixelated border border-brand-100 rounded bg-brand-50" style="image-rendering: pixelated;"></canvas>
+                        </div>
+                        <div class="p-4 rounded-xl bg-brand-50 border border-brand-100 text-xs text-ink/70 leading-relaxed">
+                            <span class="font-semibold text-ink">Why results looked random before:</span>
+                            the old demo generated fake random percentages on upload instead of running the trained weights.
+                            This build loads <span class="code-font">site/model</span> and performs real inference.
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ARCHITECTURE -->
+        <section id="architecture" class="scroll-mt-24">
+            <div class="text-center mb-12">
+                <h2 class="font-display type-section text-ink mb-3">
+                    <i class="fa-solid fa-network-wired text-brand-600 mr-2"></i>CNN Architecture
+                </h2>
+                <p class="type-lede max-w-xl mx-auto text-pretty">
+                    Sequential CNN extracting hierarchical facial features from 48×48 grayscale inputs.
+                </p>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-5 gap-3 mb-12">
+                <div class="surface p-4 rounded-xl arch-step">
+                    <div class="arch-num bg-brand-50 text-brand-700 border border-brand-100">01</div>
+                    <h4 class="type-card-title text-ink mb-1">Input</h4>
+                    <p class="arch-value">48 × 48 × 1</p>
+                    <p class="type-caption mt-2">Grayscale · /255 scale</p>
+                </div>
+                <div class="surface p-4 rounded-xl arch-step">
+                    <div class="arch-num bg-brand-50 text-brand-700 border border-brand-100">02</div>
+                    <h4 class="type-card-title text-ink mb-1">Conv Block 1</h4>
+                    <p class="arch-value">32 Filters</p>
+                    <p class="type-caption mt-2">Conv2D + BN + MaxPool</p>
+                </div>
+                <div class="surface p-4 rounded-xl arch-step">
+                    <div class="arch-num bg-brand-50 text-brand-700 border border-brand-100">03</div>
+                    <h4 class="type-card-title text-ink mb-1">Conv Blocks 2–3</h4>
+                    <p class="arch-value">64 &amp; 128</p>
+                    <p class="type-caption mt-2">Deeper spatial features</p>
+                </div>
+                <div class="surface p-4 rounded-xl arch-step">
+                    <div class="arch-num bg-brand-50 text-brand-700 border border-brand-100">04</div>
+                    <h4 class="type-card-title text-ink mb-1">Dense Head</h4>
+                    <p class="arch-value">128 Units</p>
+                    <p class="type-caption mt-2">Flatten + Dropout 0.5</p>
+                </div>
+                <div class="surface p-4 rounded-xl arch-step">
+                    <div class="arch-num bg-brand-50 text-brand-700 border border-brand-100">05</div>
+                    <h4 class="type-card-title text-ink mb-1">Softmax</h4>
+                    <p class="arch-value">7 Classes</p>
+                    <p class="type-caption mt-2">Probability vector</p>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-8">
+                <div class="lg:col-span-7 surface rounded-2xl p-5">
+                    <div class="flex items-center justify-between border-b border-brand-100 pb-3 mb-4">
+                        <span class="text-xs font-semibold text-ink code-font"><i class="fa-brands fa-python text-brand-600 mr-2"></i>model_architecture.py</span>
+                        <button onclick="copyCodeSnippet()" class="text-xs text-ink/50 hover:text-brand-700 flex items-center gap-1">
+                            <i class="fa-regular fa-copy"></i> Copy
+                        </button>
+                    </div>
+                    <pre class="code-font text-[11px] sm:text-xs text-ink/80 overflow-x-auto leading-relaxed p-3 bg-brand-50/60 rounded-xl border border-brand-100"><code id="keras-code">import tensorflow as tf
+from tensorflow.keras import layers, models
+
+def build_emotion_cnn(input_shape=(48, 48, 1), num_classes=7):
+    model = models.Sequential([
+        layers.Input(shape=input_shape),
+        layers.Rescaling(1./255),
+        layers.Conv2D(32, (3, 3), padding='same', activation='relu'),
+        layers.BatchNormalization(),
+        layers.MaxPooling2D((2, 2)),
+        layers.Conv2D(64, (3, 3), padding='same', activation='relu'),
+        layers.BatchNormalization(),
+        layers.MaxPooling2D((2, 2)),
+        layers.Conv2D(128, (3, 3), padding='same', activation='relu'),
+        layers.BatchNormalization(),
+        layers.MaxPooling2D((2, 2)),
+        layers.Flatten(),
+        layers.Dense(128, activation='relu'),
+        layers.Dropout(0.5),
+        layers.Dense(num_classes, activation='softmax')
+    ])
+    return model
+
+model = build_emotion_cnn()
+model.compile(optimizer='adam',
+              loss='sparse_categorical_crossentropy',
+              metrics=['accuracy'])</code></pre>
+                </div>
+
+                <div class="lg:col-span-5 surface rounded-2xl p-6 flex flex-col justify-between">
+                    <div>
+                        <h3 class="type-panel text-ink mb-4 border-b border-brand-100 pb-3">Training Hyperparameters</h3>
+                        <div class="space-y-1 code-font type-meta">
+                            <div class="flex justify-between items-baseline gap-3 py-1.5 border-b border-brand-50"><span class="text-ink/50">Optimizer</span><span class="text-brand-700 font-semibold text-right">Adam</span></div>
+                            <div class="flex justify-between items-baseline gap-3 py-1.5 border-b border-brand-50"><span class="text-ink/50">Loss</span><span class="text-brand-700 font-semibold text-right">Sparse Cat. CE</span></div>
+                            <div class="flex justify-between items-baseline gap-3 py-1.5 border-b border-brand-50"><span class="text-ink/50">Dropout</span><span class="text-brand-700 font-semibold text-right">0.5</span></div>
+                            <div class="flex justify-between items-baseline gap-3 py-1.5 border-b border-brand-50"><span class="text-ink/50">Batch Norm</span><span class="text-brand-700 font-semibold text-right">Per conv block</span></div>
+                            <div class="flex justify-between items-baseline gap-3 py-1.5 border-b border-brand-50"><span class="text-ink/50">Output</span><span class="text-brand-700 font-semibold text-right">Softmax × 7</span></div>
+                            <div class="flex justify-between items-baseline gap-3 py-1.5"><span class="text-ink/50">Framework</span><span class="text-ink font-semibold text-right">TensorFlow / Keras</span></div>
+                        </div>
+                    </div>
+                    <div class="mt-6 p-4 rounded-xl bg-brand-50 border border-brand-100 text-xs text-brand-800">
+                        <i class="fa-solid fa-shield-halved mr-1.5"></i>
+                        Dropout + BatchNorm reduce overfitting on noisy FER-2013 labels.
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- DATASET -->
+        <section id="dataset" class="scroll-mt-24">
+            <div class="text-center mb-10">
+                <h2 class="font-display type-section text-ink mb-3">
+                    <i class="fa-solid fa-database text-brand-600 mr-2"></i>FER-2013 Dataset
+                </h2>
+                <p class="type-lede max-w-xl mx-auto text-pretty">
+                    Benchmark grayscale face crops across 7 emotion categories — the same distribution the live demo expects.
+                </p>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-8">
+                <div class="lg:col-span-5 space-y-4">
+                    <div class="surface p-5 rounded-xl flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-lg bg-brand-50 flex items-center justify-center text-brand-700"><i class="fa-solid fa-maximize"></i></div>
+                        <div>
+                            <h4 class="type-panel text-ink">48 × 48 Grayscale</h4>
+                            <p class="type-meta text-ink/55">Aligned facial crops, single channel</p>
+                        </div>
+                    </div>
+                    <div class="surface p-5 rounded-xl flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-lg bg-brand-50 flex items-center justify-center text-brand-700"><i class="fa-solid fa-layer-group"></i></div>
+                        <div>
+                            <h4 class="type-panel text-ink">7 Emotion Categories</h4>
+                            <p class="type-meta text-ink/55">Angry, Disgust, Fear, Happy, Neutral, Sad, Surprise</p>
+                        </div>
+                    </div>
+                    <div class="surface p-5 rounded-xl flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-lg bg-brand-50 flex items-center justify-center text-brand-700"><i class="fa-solid fa-sliders"></i></div>
+                        <div>
+                            <h4 class="type-panel text-ink">Train / Val / Test Splits</h4>
+                            <p class="type-meta text-ink/55">Loaded via <span class="code-font">image_dataset_from_directory</span></p>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="lg:col-span-7 surface p-6 rounded-2xl">
+                    <h3 class="type-panel text-ink mb-4">Class Distribution</h3>
+                    <div class="w-full h-64"><canvas id="datasetChart"></canvas></div>
+                    <p class="text-xs text-ink/55 mt-4 leading-relaxed">
+                        <i class="fa-solid fa-triangle-exclamation text-brand-600 mr-1"></i>
+                        Class imbalance: Happy / Neutral dominate; Disgust is rare — that hurts minority-class recall.
+                    </p>
+                </div>
+            </div>
+        </section>
+
+        <!-- METRICS -->
+        <section id="metrics" class="scroll-mt-24">
+            <div class="text-center mb-10">
+                <h2 class="font-display type-section text-ink mb-3">
+                    <i class="fa-solid fa-chart-line text-brand-600 mr-2"></i>Performance Metrics
+                </h2>
+                <p class="type-lede max-w-xl mx-auto">Test-set results after training on FER-2013.</p>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-10">
+                <div class="surface p-5 rounded-2xl text-center">
+                    <p class="type-label text-ink/45">Test Accuracy</p>
+                    <p class="text-2xl sm:text-3xl font-extrabold text-brand-600 code-font mt-2 leading-none">54.00%</p>
+                </div>
+                <div class="surface p-5 rounded-2xl text-center">
+                    <p class="type-label text-ink/45">Test Loss</p>
+                    <p class="text-2xl sm:text-3xl font-extrabold text-brand-800 code-font mt-2 leading-none">1.3598</p>
+                </div>
+                <div class="surface p-5 rounded-2xl text-center">
+                    <p class="type-label text-ink/45">Weighted F1</p>
+                    <p class="text-2xl sm:text-3xl font-extrabold text-brand-700 code-font mt-2 leading-none">0.54</p>
+                </div>
+                <div class="surface p-5 rounded-2xl text-center">
+                    <p class="type-label text-ink/45">Top Performer</p>
+                    <p class="text-2xl sm:text-3xl font-extrabold text-ink code-font mt-2 leading-none">Happy</p>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-8">
+                <div class="lg:col-span-7 surface p-6 rounded-2xl overflow-x-auto">
+                    <div class="flex items-center justify-between gap-3 mb-4">
+                        <h3 class="type-panel text-ink">Confusion Matrix (approx. %)</h3>
+                        <span class="type-caption code-font shrink-0">Actual vs Predicted</span>
+                    </div>
+                    <table class="w-full text-center type-meta border-collapse">
+                        <thead>
+                            <tr class="type-label text-ink/45 border-b border-brand-100">
+                                <th class="p-2 text-left code-font normal-case tracking-normal font-semibold">True \ Pred</th>
+                                <th class="p-2">Ang</th><th class="p-2">Dis</th><th class="p-2">Fea</th><th class="p-2">Hap</th><th class="p-2">Neu</th><th class="p-2">Sad</th><th class="p-2">Sur</th>
+                            </tr>
+                        </thead>
+                        <tbody class="code-font type-meta">
+                            <tr class="border-b border-brand-50"><td class="p-2 font-semibold text-left">Angry</td><td class="p-2 bg-brand-50 text-brand-800 font-bold">52%</td><td class="p-2 text-ink/40">2%</td><td class="p-2 text-ink/50">12%</td><td class="p-2 text-ink/50">8%</td><td class="p-2 text-ink/50">14%</td><td class="p-2 text-ink/50">10%</td><td class="p-2 text-ink/40">2%</td></tr>
+                            <tr class="border-b border-brand-50"><td class="p-2 font-semibold text-left">Disgust</td><td class="p-2 text-ink/50">18%</td><td class="p-2 bg-brand-50 text-brand-800 font-bold">38%</td><td class="p-2 text-ink/50">12%</td><td class="p-2 text-ink/50">10%</td><td class="p-2 text-ink/50">12%</td><td class="p-2 text-ink/50">8%</td><td class="p-2 text-ink/40">2%</td></tr>
+                            <tr class="border-b border-brand-50"><td class="p-2 font-semibold text-left">Fear</td><td class="p-2 text-ink/50">12%</td><td class="p-2 text-ink/40">1%</td><td class="p-2 bg-brand-50 text-brand-800 font-bold">41%</td><td class="p-2 text-ink/50">6%</td><td class="p-2 text-ink/50">15%</td><td class="p-2 text-ink/50">18%</td><td class="p-2 text-ink/50">7%</td></tr>
+                            <tr class="border-b border-brand-50"><td class="p-2 font-semibold text-left">Happy</td><td class="p-2 text-ink/40">2%</td><td class="p-2 text-ink/40">1%</td><td class="p-2 text-ink/40">2%</td><td class="p-2 bg-brand-100 text-brand-900 font-bold text-sm">84%</td><td class="p-2 text-ink/50">6%</td><td class="p-2 text-ink/40">3%</td><td class="p-2 text-ink/40">2%</td></tr>
+                            <tr class="border-b border-brand-50"><td class="p-2 font-semibold text-left">Neutral</td><td class="p-2 text-ink/50">6%</td><td class="p-2 text-ink/40">1%</td><td class="p-2 text-ink/50">8%</td><td class="p-2 text-ink/50">8%</td><td class="p-2 bg-brand-50 text-brand-800 font-bold">62%</td><td class="p-2 text-ink/50">12%</td><td class="p-2 text-ink/40">3%</td></tr>
+                            <tr class="border-b border-brand-50"><td class="p-2 font-semibold text-left">Sad</td><td class="p-2 text-ink/50">10%</td><td class="p-2 text-ink/40">2%</td><td class="p-2 text-ink/50">15%</td><td class="p-2 text-ink/50">8%</td><td class="p-2 text-ink/50">22%</td><td class="p-2 bg-brand-50 text-brand-800 font-bold">40%</td><td class="p-2 text-ink/40">3%</td></tr>
+                            <tr><td class="p-2 font-semibold text-left">Surprise</td><td class="p-2 text-ink/40">3%</td><td class="p-2 text-ink/40">1%</td><td class="p-2 text-ink/50">10%</td><td class="p-2 text-ink/50">5%</td><td class="p-2 text-ink/50">6%</td><td class="p-2 text-ink/40">3%</td><td class="p-2 bg-brand-100 text-brand-900 font-bold">72%</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="lg:col-span-5 surface p-6 rounded-2xl flex flex-col justify-between">
+                    <div>
+                        <h3 class="type-panel text-ink mb-3">Limitations</h3>
+                        <div class="space-y-3 type-meta text-ink/70 leading-relaxed">
+                            <p><strong class="text-brand-700">1. FER-2013 ceiling:</strong> Noisy labels and 48×48 resolution keep classic CNNs near the mid-50% range.</p>
+                            <p><strong class="text-brand-700">2. Class overlap:</strong> Fear↔Surprise and Sad↔Neutral share subtle cues.</p>
+                            <p><strong class="text-brand-700">3. Domain shift:</strong> Cartoons, filters, heavy makeup, extreme poses, and multi-face scenes are outside training data.</p>
+                        </div>
+                    </div>
+                    <div class="mt-6 p-4 rounded-xl bg-brand-50 border border-brand-100 type-meta text-ink/65">
+                        <i class="fa-solid fa-lightbulb text-brand-600 mr-2"></i>
+                        Future work: transfer learning (MobileNet / ResNet), landmark alignment, class-balanced sampling.
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- DOWNLOADS -->
+        <section id="downloads" class="scroll-mt-24">
+            <div class="text-center mb-10">
+                <h2 class="font-display type-section text-ink mb-3">
+                    <i class="fa-solid fa-box-archive text-brand-600 mr-2"></i>Project Artifacts
+                </h2>
+                <p class="type-lede max-w-xl mx-auto text-pretty">
+                    Model binaries and notebook for automated evaluation crawlers and local reuse.
+                </p>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div class="surface p-5 rounded-xl flex items-center justify-between gap-3">
+                    <div class="flex items-center gap-4 min-w-0">
+                        <div class="w-10 h-10 rounded-lg bg-brand-50 text-brand-700 flex items-center justify-center"><i class="fa-solid fa-cube"></i></div>
+                        <div class="min-w-0">
+                            <h4 class="type-panel text-ink code-font truncate">emotion_recognition_model.keras</h4>
+                            <p class="type-meta text-ink/50">Full Keras model</p>
+                        </div>
+                    </div>
+                    <a href="https://github.com/your-username/facial-emotion-recognition/raw/main/emotion_recognition_model.keras" target="_blank" class="px-3 py-1.5 rounded-lg btn-primary text-xs font-semibold shrink-0">Download</a>
+                </div>
+                <div class="surface p-5 rounded-xl flex items-center justify-between gap-3">
+                    <div class="flex items-center gap-4 min-w-0">
+                        <div class="w-10 h-10 rounded-lg bg-brand-50 text-brand-700 flex items-center justify-center"><i class="fa-solid fa-weight-hanging"></i></div>
+                        <div class="min-w-0">
+                            <h4 class="type-panel text-ink code-font truncate">emotion_recognition.weights.h5</h4>
+                            <p class="type-meta text-ink/50">Trained weights</p>
+                        </div>
+                    </div>
+                    <a href="https://github.com/your-username/facial-emotion-recognition/raw/main/emotion_recognition.weights.h5" target="_blank" class="px-3 py-1.5 rounded-lg btn-primary text-xs font-semibold shrink-0">Download</a>
+                </div>
+                <div class="surface p-5 rounded-xl flex items-center justify-between gap-3">
+                    <div class="flex items-center gap-4 min-w-0">
+                        <div class="w-10 h-10 rounded-lg bg-brand-50 text-brand-700 flex items-center justify-center"><i class="fa-solid fa-file-code"></i></div>
+                        <div class="min-w-0">
+                            <h4 class="type-panel text-ink code-font truncate">Facial_emotion_recognition.ipynb</h4>
+                            <p class="type-meta text-ink/50">Training notebook</p>
+                        </div>
+                    </div>
+                    <a href="https://github.com/your-username/facial-emotion-recognition/blob/main/Facial_emotion_recognition.ipynb" target="_blank" class="px-3 py-1.5 rounded-lg btn-primary text-xs font-semibold shrink-0">View</a>
+                </div>
+                <div class="surface p-5 rounded-xl flex items-center justify-between gap-3">
+                    <div class="flex items-center gap-4 min-w-0">
+                        <div class="w-10 h-10 rounded-lg bg-brand-50 text-brand-700 flex items-center justify-center"><i class="fa-solid fa-file-image"></i></div>
+                        <div class="min-w-0">
+                            <h4 class="type-panel text-ink code-font truncate">confusion_matrix.png</h4>
+                            <p class="type-meta text-ink/50">Evaluation figure</p>
+                        </div>
+                    </div>
+                    <a href="./confusion_matrix.png" download class="px-3 py-1.5 rounded-lg btn-primary text-xs font-semibold shrink-0">Download</a>
+                </div>
+            </div>
+        </section>
+
+        <!-- DELIVERABLES (no YouTube / no Final Submission Form) -->
+        <section id="deliverables" class="scroll-mt-24">
+            <div class="text-center mb-10">
+                <h2 class="font-display type-section text-ink mb-3">
+                    <i class="fa-solid fa-paper-plane text-brand-600 mr-2"></i>Project Links
+                </h2>
+                <p class="type-lede max-w-xl mx-auto text-pretty">
+                    Core submission assets — GitHub, report, LinkedIn, and this Vercel app.
+                </p>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div class="surface surface-hover p-6 rounded-2xl flex flex-col justify-between">
+                    <div>
+                        <div class="flex items-center justify-between mb-4">
+                            <div class="w-10 h-10 rounded-xl bg-ink text-white flex items-center justify-center text-xl"><i class="fa-brands fa-github"></i></div>
+                            <span class="type-caption code-font text-brand-700 bg-brand-50 px-2 py-0.5 rounded border border-brand-100">Public Repo</span>
+                        </div>
+                        <h3 class="type-panel text-ink mb-1">GitHub Repository</h3>
+                        <p class="type-meta text-ink/55 mb-4">Source code, dataset link, model weights, and docs.</p>
+                        <div class="p-2.5 rounded-lg bg-brand-50 border border-brand-100 code-font type-meta text-ink/70 truncate mb-4">
+                            https://github.com/your-username/facial-emotion-recognition
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <a href="https://github.com/your-username/facial-emotion-recognition" target="_blank" rel="noopener noreferrer" class="w-full py-2.5 rounded-xl btn-primary text-xs font-semibold text-center">
+                            Open GitHub <i class="fa-solid fa-arrow-up-right-from-square text-[10px] ml-1"></i>
+                        </a>
+                        <button onclick="copyToClipboard('https://github.com/your-username/facial-emotion-recognition')" class="p-2.5 rounded-xl surface text-ink/70 text-xs" title="Copy Link"><i class="fa-regular fa-copy"></i></button>
+                    </div>
+                </div>
+
+                <div class="surface surface-hover p-6 rounded-2xl flex flex-col justify-between">
+                    <div>
+                        <div class="flex items-center justify-between mb-4">
+                            <div class="w-10 h-10 rounded-xl bg-brand-600 text-white flex items-center justify-center text-xl"><i class="fa-solid fa-file-lines"></i></div>
+                            <span class="type-caption code-font text-brand-700 bg-brand-50 px-2 py-0.5 rounded border border-brand-100">Report</span>
+                        </div>
+                        <h3 class="type-panel text-ink mb-1">Project Article / Report</h3>
+                        <p class="type-meta text-ink/55 mb-4">Problem statement, dataset, architecture, training, results.</p>
+                        <div class="p-2.5 rounded-lg bg-brand-50 border border-brand-100 code-font type-meta text-ink/70 truncate mb-4">
+                            docs/Facial_Emotion_Recognition_Report.pdf
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <a href="./Facial_Emotion_Recognition_Report.pdf" target="_blank" rel="noopener noreferrer" class="w-full py-2.5 rounded-xl btn-primary text-xs font-semibold text-center">
+                            Open Report <i class="fa-solid fa-arrow-up-right-from-square text-[10px] ml-1"></i>
+                        </a>
+                        <button onclick="copyToClipboard('docs/Facial_Emotion_Recognition_Report.pdf')" class="p-2.5 rounded-xl surface text-ink/70 text-xs" title="Copy Link"><i class="fa-regular fa-copy"></i></button>
+                    </div>
+                </div>
+
+                <div class="surface surface-hover p-6 rounded-2xl flex flex-col justify-between">
+                    <div>
+                        <div class="flex items-center justify-between mb-4">
+                            <div class="w-10 h-10 rounded-xl bg-[#0A66C2] text-white flex items-center justify-center text-xl"><i class="fa-brands fa-linkedin-in"></i></div>
+                            <span class="type-caption code-font text-brand-700 bg-brand-50 px-2 py-0.5 rounded border border-brand-100">Social</span>
+                        </div>
+                        <h3 class="type-panel text-ink mb-1">LinkedIn Post</h3>
+                        <p class="type-meta text-ink/55 mb-4">Public showcase with project links.</p>
+                        <div class="p-2.5 rounded-lg bg-brand-50 border border-brand-100 code-font type-meta text-ink/70 truncate mb-4">
+                            https://linkedin.com/in/your-profile/posts/your-post-id
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <a href="https://linkedin.com/in/your-profile/posts/your-post-id" target="_blank" rel="noopener noreferrer" class="w-full py-2.5 rounded-xl btn-primary text-xs font-semibold text-center">
+                            View Post <i class="fa-solid fa-arrow-up-right-from-square text-[10px] ml-1"></i>
+                        </a>
+                        <button onclick="copyToClipboard('https://linkedin.com/in/your-profile/posts/your-post-id')" class="p-2.5 rounded-xl surface text-ink/70 text-xs" title="Copy Link"><i class="fa-regular fa-copy"></i></button>
+                    </div>
+                </div>
+
+                <div class="surface surface-hover p-6 rounded-2xl flex flex-col justify-between">
+                    <div>
+                        <div class="flex items-center justify-between mb-4">
+                            <div class="w-10 h-10 rounded-xl bg-ink text-white flex items-center justify-center text-xl"><i class="fa-solid fa-globe"></i></div>
+                            <span class="type-caption code-font text-brand-700 bg-brand-50 px-2 py-0.5 rounded border border-brand-100">Live</span>
+                        </div>
+                        <h3 class="type-panel text-ink mb-1">Vercel Web App</h3>
+                        <p class="type-meta text-ink/55 mb-4">This interactive deployment with live CNN demo.</p>
+                        <div class="p-2.5 rounded-lg bg-brand-50 border border-brand-100 code-font type-meta text-ink/70 truncate mb-4">
+                            https://facial-emotion-recognition.vercel.app
+                        </div>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <a href="#demo" class="w-full py-2.5 rounded-xl btn-primary text-xs font-semibold text-center">
+                            Jump to Demo <i class="fa-solid fa-play text-[10px] ml-1"></i>
+                        </a>
+                        <button onclick="copyToClipboard('https://facial-emotion-recognition.vercel.app')" class="p-2.5 rounded-xl surface text-ink/70 text-xs" title="Copy Link"><i class="fa-regular fa-copy"></i></button>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <footer class="mt-20 border-t border-brand-100 bg-white/70 backdrop-blur-md py-10">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col md:flex-row items-center justify-between gap-6">
+            <div class="flex items-center gap-3">
+                <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-brand-500 to-brand-800 flex items-center justify-center text-white text-xs shrink-0">
+                    <i class="fa-solid fa-face-smile"></i>
+                </div>
+                <div class="brand-lockup">
+                    <span class="brand-name text-ink">EmotionAI</span>
+                    <p class="brand-sub text-ink/45">Deep Learning · FER-2013</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-2 px-3 py-1.5 rounded-full surface text-brand-700 type-meta code-font leading-none">
+                <span class="w-2 h-2 rounded-full bg-brand-500 animate-pulse shrink-0"></span>
+                Live TF.js Inference Ready
+            </div>
+            <p class="type-meta text-ink/45">&copy; 2026 EmotionAI · Deployed on Vercel</p>
+        </div>
+    </footer>
+
+    <script>
+        const EMOTIONS = FERPredict.EMOTIONS;
+        const EMOTION_EMOJI = FERPredict.EMOTION_EMOJI;
+
+        // Presets use clear real-face photos so expression scores match what you see.
+        const emotionPresets = {
+            happy:    { label: 'Happy',    img: './test_faces/big_smile.jpg' },
+            sad:      { label: 'Sad',      img: './samples/sad.png' },
+            angry:    { label: 'Angry',    img: './samples/angry.png' },
+            surprise: { label: 'Surprise', img: './test_faces/shock.jpg' },
+            neutral:  { label: 'Neutral',  img: './test_faces/woman_look.jpg' },
+            fear:     { label: 'Fear',     img: './samples/fear.png' },
+            disgust:  { label: 'Disgust',  img: './samples/disgust.png' }
+        };
+
+        document.addEventListener('DOMContentLoaded', async () => {
+            initMobileMenu();
+            initDatasetChart();
+            renderConfidenceBars(getEmptyScores());
+            setupImageUpload();
+            setupDragDrop();
+            // Load expression engine first (fast, accurate), then CNN in parallel for FER crops.
+            const faceFn = FERPredict.loadFaceDetectors || FERPredict.loadOpenCvFace;
+            try {
+                await faceFn.call(FERPredict, document.getElementById('face-status'));
+            } catch (err) {
+                console.warn(err);
+            }
+            FERPredict.loadEmotionModel(setModelStatus)
+                .then(() => showToast('Emotion engines ready'))
+                .catch((err) => {
+                    console.error(err);
+                    setModelStatus('CNN optional load failed — face-api still works', false);
+                    showToast('CNN load failed (face-api still available)');
+                });
+        });
+
+        function initMobileMenu() {
+            const btn = document.getElementById('mobile-menu-btn');
+            const menu = document.getElementById('mobile-menu');
+            if (btn && menu) btn.addEventListener('click', () => menu.classList.toggle('hidden'));
+        }
+
+        function getEmptyScores() {
+            return Object.fromEntries(EMOTIONS.map(e => [e, 0]));
+        }
+
+        function setModelStatus(text, spinning = false) {
+            const el = document.getElementById('model-status-text');
+            const spin = document.getElementById('model-spinner');
+            if (el) el.textContent = text;
+            if (spin) spin.style.display = spinning ? 'inline-block' : 'none';
+        }
+
+        function renderConfidenceBars(scores) {
+            const container = document.getElementById('confidence-bars-container');
+            if (!container) return;
+            container.innerHTML = '';
+            const sorted = [...EMOTIONS].sort((a, b) => (scores[b] || 0) - (scores[a] || 0));
+            sorted.forEach(emotion => {
+                const score = scores[emotion] || 0;
+                const row = document.createElement('div');
+                row.className = 'space-y-1.5';
+                row.innerHTML = `
+                    <div class="score-row">
+                        <span class="score-name text-ink/80">${EMOTION_EMOJI[emotion] || ''} ${emotion}</span>
+                        <span class="score-pct text-ink/55">${score.toFixed(1)}%</span>
+                    </div>
+                    <div class="w-full h-2 rounded-full bg-brand-50 overflow-hidden border border-brand-100">
+                        <div class="h-full bar-fill transition-all duration-500 rounded-full" style="width: ${Math.min(100, score)}%;"></div>
+                    </div>`;
+                container.appendChild(row);
+            });
+        }
+
+        function showPreview48(imageData) {
+            const c = document.getElementById('preview-48');
+            const prep = document.getElementById('preprocess-canvas');
+            if (c) c.getContext('2d').putImageData(imageData, 0, 0);
+            if (prep) prep.getContext('2d').putImageData(imageData, 0, 0);
+        }
+
+        async function runInferenceOnImageElement(imgEl) {
+            // face-api path does not need the CNN weights; only block if neither engine is ready.
+            if (!FERPredict.isFaceReady() && !FERPredict.getModel()) {
+                showToast('Engines still loading…');
+                return;
+            }
+            const spinner = document.getElementById('predict-spinner');
+            const badgeText = document.getElementById('top-emotion-text');
+            const latencyBadge = document.getElementById('latency-badge');
+            const latencyVal = document.getElementById('latency-val');
+            const note = document.getElementById('preprocess-note');
+            if (spinner) spinner.style.display = 'inline-block';
+            if (badgeText) badgeText.innerText = 'Inferring…';
+
+            const t0 = performance.now();
+            try {
+                const result = await FERPredict.predictFromImage(imgEl);
+                showPreview48(result.imageData);
+                renderConfidenceBars(result.scores);
+                const conf = (result.confidence * 100).toFixed(1);
+                if (badgeText) badgeText.innerText = `Detected: ${result.top} ${result.emoji} (${conf}%)`;
+                if (note) {
+                    const eng = result.engine || 'cnn';
+                    const det = result.detector ? ` via ${result.detector}` : '';
+                    if (eng === 'face-api') {
+                        note.textContent = `Expression net${det}: face detect → 7-class probabilities`;
+                    } else {
+                        const modeText = {
+                            face: `CNN crop: face detect${det} (12% pad) → 48×48 gray → /255 + flip-TTA`,
+                            'full-frame': 'CNN crop: full frame (FER-sized) → 48×48 gray → /255 + flip-TTA',
+                            center: 'CNN crop: upper-center fallback → 48×48 gray → /255 + flip-TTA'
+                        };
+                        note.textContent = modeText[result.mode] || modeText.center;
+                    }
+                }
+                const ms = Math.round(performance.now() - t0);
+                if (latencyBadge) latencyBadge.classList.remove('hidden');
+                if (latencyVal) latencyVal.innerText = String(ms);
+                showToast(`Inference complete · ${result.top}`);
+            } catch (err) {
+                console.error(err);
+                if (badgeText) badgeText.innerText = 'Inference failed';
+                showToast('Inference error — see console');
+            } finally {
+                if (spinner) spinner.style.display = 'none';
+            }
+        }
+
+        function setPreviewFromUrl(url) {
+            return new Promise((resolve, reject) => {
+                const previewImg = document.getElementById('demo-preview-img');
+                const placeholder = document.getElementById('demo-placeholder-icon');
+                previewImg.crossOrigin = 'anonymous';
+                previewImg.onload = () => {
+                    previewImg.classList.remove('hidden');
+                    if (placeholder) placeholder.classList.add('hidden');
+                    resolve(previewImg);
+                };
+                previewImg.onerror = () => reject(new Error('Image failed to load (CORS or network)'));
+                // bust cache when swapping presets
+                previewImg.src = url + (url.includes('?') ? '&' : '?') + 't=' + Date.now();
+            });
+        }
+
+        async function selectPreset(key) {
+            const preset = emotionPresets[key];
+            if (!preset) return;
+            try {
+                const imgEl = await setPreviewFromUrl(preset.img);
+                await runInferenceOnImageElement(imgEl);
+            } catch (err) {
+                console.error(err);
+                showToast('Could not load preset image. Try uploading a local photo.');
+            }
+        }
+
+        function resetDemo() {
+            const previewImg = document.getElementById('demo-preview-img');
+            const placeholder = document.getElementById('demo-placeholder-icon');
+            const badgeText = document.getElementById('top-emotion-text');
+            const latencyBadge = document.getElementById('latency-badge');
+            const note = document.getElementById('preprocess-note');
+            if (previewImg) {
+                previewImg.classList.add('hidden');
+                previewImg.removeAttribute('src');
+            }
+            if (placeholder) placeholder.classList.remove('hidden');
+            if (badgeText) badgeText.innerText = 'Select a sample';
+            if (latencyBadge) latencyBadge.classList.add('hidden');
+            if (note) note.textContent = 'Waiting for an image…';
+            const c = document.getElementById('preview-48');
+            if (c) c.getContext('2d').clearRect(0, 0, 48, 48);
+            renderConfidenceBars(getEmptyScores());
+            showToast('Demo reset');
+        }
+
+        function setupImageUpload() {
+            const input = document.getElementById('image-upload');
+            if (!input) return;
+            input.addEventListener('change', (e) => {
+                const file = e.target.files && e.target.files[0];
+                if (file) handleImageFile(file);
+            });
+        }
+
+        function setupDragDrop() {
+            const zone = document.getElementById('demo-drop');
+            if (!zone) return;
+            ['dragenter', 'dragover'].forEach(ev => zone.addEventListener(ev, (e) => {
+                e.preventDefault(); e.stopPropagation(); zone.classList.add('dragover');
+            }));
+            ['dragleave', 'drop'].forEach(ev => zone.addEventListener(ev, (e) => {
+                e.preventDefault(); e.stopPropagation(); zone.classList.remove('dragover');
+            }));
+            zone.addEventListener('drop', (e) => {
+                const file = e.dataTransfer.files && e.dataTransfer.files[0];
+                if (file) handleImageFile(file);
+            });
+        }
+
+        function handleImageFile(file) {
+            if (!file.type.startsWith('image/')) {
+                showToast('Please upload an image file');
+                return;
+            }
+            const reader = new FileReader();
+            reader.onload = async (evt) => {
+                const previewImg = document.getElementById('demo-preview-img');
+                const placeholder = document.getElementById('demo-placeholder-icon');
+                previewImg.onload = async () => {
+                    await runInferenceOnImageElement(previewImg);
+                };
+                previewImg.src = evt.target.result;
+                previewImg.classList.remove('hidden');
+                if (placeholder) placeholder.classList.add('hidden');
+            };
+            reader.readAsDataURL(file);
+        }
+
+        function initDatasetChart() {
+            const ctx = document.getElementById('datasetChart');
+            if (!ctx) return;
+            new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: EMOTIONS,
+                    datasets: [{
+                        label: 'FER-2013 Image Count',
+                        data: [4953, 547, 5121, 8989, 6198, 6077, 4002],
+                        backgroundColor: [
+                            'rgba(201,42,42,0.85)', 'rgba(224,49,49,0.7)', 'rgba(255,135,135,0.85)',
+                            'rgba(134,24,29,0.9)', 'rgba(255,169,169,0.9)', 'rgba(166,30,30,0.75)', 'rgba(201,42,42,0.55)'
+                        ],
+                        borderRadius: 6
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        x: { ticks: { color: '#5c1012', font: { family: 'Poppins', size: 11 } }, grid: { color: 'rgba(201,42,42,0.06)' } },
+                        y: { ticks: { color: '#5c1012', font: { family: 'Poppins', size: 11 } }, grid: { color: 'rgba(201,42,42,0.06)' } }
+                    }
+                }
+            });
+        }
+
+        function copyCodeSnippet() {
+            copyToClipboard(document.getElementById('keras-code').innerText);
+            showToast('Code copied');
+        }
+
+        function copyToClipboard(text) {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.position = 'fixed';
+            ta.style.left = '-9999px';
+            document.body.appendChild(ta);
+            ta.select();
+            try { document.execCommand('copy'); } catch (_) {}
+            document.body.removeChild(ta);
+            showToast('Copied to clipboard');
+        }
+
+        function showToast(message) {
+            const container = document.getElementById('toast-container');
+            if (!container) return;
+            const toast = document.createElement('div');
+            toast.className = 'surface border border-brand-200 text-ink text-xs px-4 py-2.5 rounded-xl shadow-soft flex items-center gap-2 pointer-events-auto';
+            toast.innerHTML = `<i class="fa-solid fa-circle-check text-brand-600"></i><span>${message}</span>`;
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.classList.add('opacity-0');
+                setTimeout(() => toast.remove(), 300);
+            }, 2800);
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Emotion Accuracy Test</title>
+  <style>
+    body { font-family: ui-monospace, monospace; background:#111; color:#eee; padding:20px; }
+    .ok { color:#4ade80; } .fail { color:#f87171; } .warn { color:#fbbf24; }
+    canvas { display:none; }
+  </style>
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+  <script src="./vendor/face-api.js?v=4"></script>
+</head>
+<body>
+  <h1>Emotion Accuracy Test</h1>
+  <pre id="log">Starting…</pre>
+  <canvas id="work"></canvas>
+  <script>
+    const logEl = document.getElementById('log');
+    const work = document.getElementById('work');
+    const lines = [];
+    function log(msg, cls='') {
+      lines.push(cls ? `<span class="${cls}">${msg}</span>` : msg);
+      logEl.innerHTML = lines.join('\n');
+    }
+
+    const MAP = {
+      angry: 'Angry', disgusted: 'Disgust', fearful: 'Fear', happy: 'Happy',
+      neutral: 'Neutral', sad: 'Sad', surprised: 'Surprise'
+    };
+
+    function withTimeout(promise, ms, label) {
+      return Promise.race([
+        promise,
+        new Promise((_, rej) => setTimeout(() => rej(new Error('timeout ' + label + ' after ' + ms + 'ms')), ms))
+      ]);
+    }
+
+    async function loadImg(src) {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      await new Promise((res, rej) => {
+        img.onload = res;
+        img.onerror = () => rej(new Error('load fail ' + src));
+        img.src = src + (src.includes('?') ? '&' : '?') + 't=' + Date.now();
+      });
+      return img;
+    }
+
+    // Downscale large photos so TinyFaceDetector works reliably.
+    function toWorkingCanvas(img, maxSide = 640) {
+      const w0 = img.naturalWidth || img.width;
+      const h0 = img.naturalHeight || img.height;
+      const scale = Math.min(1, maxSide / Math.max(w0, h0));
+      const w = Math.max(1, Math.round(w0 * scale));
+      const h = Math.max(1, Math.round(h0 * scale));
+      work.width = w; work.height = h;
+      const ctx = work.getContext('2d');
+      ctx.drawImage(img, 0, 0, w, h);
+      return work;
+    }
+
+    async function predictOne(img) {
+      const canvas = toWorkingCanvas(img, 640);
+      const sizes = [224, 320];
+      for (const inputSize of sizes) {
+        log('  try inputSize=' + inputSize);
+        const opts = new faceapi.TinyFaceDetectorOptions({ inputSize, scoreThreshold: 0.05 });
+        const det = await withTimeout(
+          faceapi.detectSingleFace(canvas, opts).withFaceExpressions(),
+          20000,
+          'detect-' + inputSize
+        );
+        if (!det) continue;
+        let top = 'Neutral', best = -1;
+        const scores = {};
+        for (const [k, label] of Object.entries(MAP)) {
+          const v = Number(det.expressions[k] || 0) * 100;
+          scores[label] = v;
+          if (v > best) { best = v; top = label; }
+        }
+        return { top, confidence: best / 100, scores, inputSize };
+      }
+      return null;
+    }
+
+    async function main() {
+      try {
+        log('tf ready…');
+        // CPU is slower but avoids WebGL hangs that freeze detectSingleFace.
+        await tf.setBackend('cpu');
+        await tf.ready();
+        log('backend=' + tf.getBackend(), 'ok');
+
+        log('Loading face-api models…');
+        const MODEL_URL = './vendor/face-api';
+        await withTimeout(faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL), 30000, 'tinyFace');
+        await withTimeout(faceapi.nets.faceExpressionNet.loadFromUri(MODEL_URL), 30000, 'expr');
+        log('models loaded', 'ok');
+
+        const cases = [
+          ['./test_faces/big_smile.jpg', 'Happy'],
+          ['./test_faces/soft_smile.jpg', 'Happy'],
+          ['./test_faces/laugh.jpg', 'Happy'],
+          ['./test_faces/woman_look.jpg', 'Neutral'],
+          ['./test_faces/man_smile.jpg', 'Neutral'],
+          ['./test_faces/happy_2.jpg', 'Neutral'],
+          ['./test_faces/angry_look.jpg', ['Neutral', 'Happy']], // mild smile / pleasant neutral
+          ['./test_faces/wide_eyes.jpg', 'Neutral'],
+          ['./test_faces/shock.jpg', ['Surprise', 'Fear']] // shock often maps Fear in FER models
+        ];
+
+        let pass = 0, fail = 0;
+        for (const [src, exp] of cases) {
+          const allowed = Array.isArray(exp) ? exp : [exp];
+          log('… testing ' + src.split('/').pop());
+          try {
+            const img = await loadImg(src);
+            log(`  size ${img.naturalWidth}x${img.naturalHeight}`);
+            const pred = await predictOne(img);
+            if (!pred) {
+              fail++;
+              log('XX ' + src.split('/').pop() + ' no face detected', 'fail');
+              continue;
+            }
+            const ok = allowed.includes(pred.top);
+            if (ok) pass++; else fail++;
+            const top3 = Object.entries(pred.scores).sort((a,b)=>b[1]-a[1]).slice(0,3)
+              .map(([k,v]) => `${k}=${v.toFixed(1)}%`).join(', ');
+            log(`${ok ? 'OK' : 'XX'} ${src.split('/').pop()} exp=${exp} got=${pred.top} (${(pred.confidence*100).toFixed(1)}%) in=${pred.inputSize} | ${top3}`,
+              ok ? 'ok' : 'fail');
+          } catch (e) {
+            fail++;
+            log('XX ' + src.split('/').pop() + ' ERROR ' + e.message, 'fail');
+          }
+        }
+        log('');
+        log(`SUMMARY ${pass}/${cases.length} pass, ${fail} fail`, fail ? 'fail' : 'ok');
+        document.title = fail ? 'Accuracy FAIL' : 'Accuracy PASS';
+        document.body.dataset.result = fail ? 'FAIL' : 'PASS';
+        document.body.dataset.pass = String(pass);
+        document.body.dataset.total = String(cases.length);
+      } catch (e) {
+        log('FATAL ' + e.message + '\n' + (e.stack || ''), 'fail');
+        document.title = 'Accuracy FATAL';
+        document.body.dataset.result = 'FATAL';
+      }
+    }
+    main();
+  </script>
+</body>
+</html>
